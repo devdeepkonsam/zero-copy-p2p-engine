@@ -56,7 +56,8 @@ async function handle(msg) {
 function join(role, button) {
   button.dataset.joined = 'yes';
   $('seeder').disabled = $('leecher').disabled = true;
-  ws = new WebSocket('ws://localhost:8080');
+  const protocol = location.protocol === 'https:' ? 'wss://' : 'ws://';
+ws = new WebSocket(protocol + location.host);
   ws.onopen = () => ws.send(JSON.stringify({
     event: 'REGISTER_PEER', peerId: crypto.randomUUID(), fileRootHash: HASH, role
   }));

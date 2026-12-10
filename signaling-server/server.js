@@ -1,7 +1,16 @@
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
 const { WebSocketServer, WebSocket } = require('ws');
 
 const PORT = process.env.PORT || 8080;
-const wss = new WebSocketServer({ port: PORT, maxPayload: 64 * 1024 });
+const server = http.createServer((req, res) => {
+  fs.readFile(path.join(__dirname, 'test-peer.html'), (err, page) => {
+    res.writeHead(err ? 404 : 200, { 'Content-Type': 'text/html' });
+    res.end(err ? 'test-peer.html not found' : page);
+  });
+});
+const wss = new WebSocketServer({ server, maxPayload: 64 * 1024 });
 const peers = new Map(); // peerId -> { ws, role, fileRootHash }
 
 function send(ws, message) {
@@ -67,4 +76,4 @@ wss.on('connection', (ws) => {
   ws.on('error', (err) => console.error('Socket error:', err.message));
 });
 
-console.log(`Signaling Server listening on ws://localhost:${PORT}`);
+server.listen(PORT, () => console.log(`Signaling Server listening on http://localhost:${PORT}`));

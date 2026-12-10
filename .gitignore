@@ -26,3 +26,4 @@ replay_pid*
 /research-paper
 /benchmarks
 /testing
+node_modules/
