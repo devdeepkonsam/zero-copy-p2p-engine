@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>Signaling Test</title>
+<button id="seeder">Join as Sender</button>
+<button id="leecher">Join as Receiver</button>
+<button id="hello" disabled>Send Hello</button>
+<pre id="out"></pre>
+<script>
+const $ = (id) => document.getElementById(id);
+const log = (text) => ($('out').textContent += text + '\n');
+const HASH = 'a'.repeat(64); // dummy file hash for testing
+
+let ws, pc, channel, remoteId;
+const signal = (message) => ws.send(JSON.stringify({ targetPeerId: remoteId, ...message }));
+
+function createPeer() {
+  pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] });
+  pc.onicecandidate = (e) => {
+    if (e.candidate) signal({ event: 'ICE_SIGNAL', candidate: e.candidate });
+  };
+  pc.onconnectionstatechange = () => log('Connection: ' + pc.connectionState);
+}
+
+function useChannel(c) {
+  channel = c;
+  channel.onopen = () => { log('DataChannel OPEN'); $('hello').disabled = false; };
+  channel.onmessage = (e) => log('Received: ' + e.data);
+}
+
+async function handle(msg) {
+  if (msg.event === 'REGISTERED') {
+    log('Registered. Seeders found: ' + msg.seeders.length);
+    if ($('leecher').dataset.joined && msg.seeders.length) {
+      remoteId = msg.seeders[0];
+      createPeer();
+      useChannel(pc.createDataChannel('chunks'));
+      await pc.setLocalDescription(await pc.createOffer());
+      signal({ event: 'SDP_SIGNAL', type: 'OFFER', sdp: pc.localDescription.sdp });
+    }
+  } else if (msg.event === 'SDP_SIGNAL' && msg.type === 'OFFER') {
+    remoteId = msg.senderPeerId;
+    createPeer();
+    pc.ondatachannel = (e) => useChannel(e.channel);
+    await pc.setRemoteDescription({ type: 'offer', sdp: msg.sdp });
+    await pc.setLocalDescription(await pc.createAnswer());
+    signal({ event: 'SDP_SIGNAL', type: 'ANSWER', sdp: pc.localDescription.sdp });
+  } else if (msg.event === 'SDP_SIGNAL' && msg.type === 'ANSWER') {
+    await pc.setRemoteDescription({ type: 'answer', sdp: msg.sdp });
+  } else if (msg.event === 'ICE_SIGNAL') {
+    await pc.addIceCandidate(msg.candidate);
+  } else if (msg.event === 'ERROR') {
+    log('Server error: ' + msg.reason);
+  }
+}
+
+function join(role, button) {
+  button.dataset.joined = 'yes';
+  $('seeder').disabled = $('leecher').disabled = true;
+  ws = new WebSocket('ws://localhost:8080');
+  ws.onopen = () => ws.send(JSON.stringify({
+    event: 'REGISTER_PEER', peerId: crypto.randomUUID(), fileRootHash: HASH, role
+  }));
+  ws.onerror = () => log('Cannot reach the signaling server');
+  // Handle messages one at a time, in the order they arrive
+  let queue = Promise.resolve();
+  ws.onmessage = (e) => {
+    queue = queue.then(() => handle(JSON.parse(e.data))).catch((err) => log('Error: ' + err.message));
+  };
+}
+
+$('seeder').onclick = (e) => join('SEEDER', e.target);
+$('leecher').onclick = (e) => join('LEECHER', e.target);
+$('hello').onclick = () => channel.send('Hello from the other tab');
+</script>
